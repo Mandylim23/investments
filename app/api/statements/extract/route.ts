@@ -82,7 +82,7 @@ function extractCashLayoutRows(pages:LayoutLine[][]):Record<string,unknown>[]{
   let description=line.items.filter(item=>item.x>dateEnd+2&&item.x<firstMoneyX-2).map(item=>item.text).join(" ").replace(/\s+/g," ").trim();
   if(!description){description=rowText;for(const match of dates)description=description.replace(match[0]," ");for(const item of moneyValues)description=description.replace(item.toString()," ");description=description.replace(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*(?:in\s+)?[:(\-]*\s*[A-Z]{3}/ig," ").replace(/\s+/g," ").trim()}
   for(const match of dates)description=description.replace(match[0]," ");
-  if(!description)continue;
+  if(!description||!(isOpening||isCarried))continue;
   const txnDate=date??(isOpening||isCarried?parsedDates.at(-1)?.value:null);if(!txnDate&&!isOpening&&!isCarried)continue;
   const debit=!(isOpening||isCarried)&&amount>0?amount:0,credit=!(isOpening||isCarried)&&amount<0?Math.abs(amount):0;
   rows.push({txn_date:txnDate??"",description:isOpening?"Balance brought forward":isCarried?"Balance carried forward":description,amount,debit,credit,balance,currency_code:activeCurrency,category:isOpening||isCarried?"cash":categoryFor(description),_balanceKind:isOpening?"opening":isCarried?"carried":undefined});
@@ -201,7 +201,7 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
    if(/^(?:settled transactions|transactions total|total transactions)$/i.test(`${typeText} ${description}`.trim()))continue;
    if(isOpening||isCarried){
     allRows.push({txn_date:valueDate??"",description:isOpening?"Balance brought forward":"Balance carried forward",amount,debit,credit,balance,currency_code:rowCurrency,exchange_rate:exchangeRate,exchange_rate_source:exchangeRateSource,base_debit:baseDebit,base_credit:baseCredit,base_balance:baseBalance,base_debit_source:baseDebit===null?null:"statement",base_credit_source:baseCredit===null?null:"statement",base_balance_source:baseBalance===null?null:"statement",category:"cash",_balanceKind:isOpening?"opening":"carried"});
-   }else if(description&&((valueDate!==null)||baseAmount!==null||amount!==null)){
+   }else if(typeText&&description&&((valueDate!==null)||baseAmount!==null||amount!==null)){
     const category=categoryFor(`${description} ${typeText}`);
     allRows.push({txn_date:valueDate??"",description,amount,debit,credit,balance,currency_code:rowCurrency,exchange_rate:exchangeRate,exchange_rate_source:exchangeRateSource,base_debit:baseDebit,base_credit:baseCredit,base_balance:baseBalance,base_debit_source:baseDebit===null?null:"statement",base_credit_source:baseCredit===null?null:"statement",base_balance_source:baseBalance===null?null:"statement",extracted_fields:typeText?{statement_type:typeText}:{},category,_needsStatementDate:valueDate===null});
    }
