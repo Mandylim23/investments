@@ -123,8 +123,9 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
   foundHeader=true;
   for(const line of lines.slice(0,headerIndex)){const prefixCurrency=textOf(line).match(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*[:(\-]*\s*([A-Z]{3})\b/i)?.[1]?.toUpperCase();if(prefixCurrency)activeCurrency=prefixCurrency}
   if(descriptionX===null||(amountX===null&&(debitX===null||creditX===null)))continue;
-  let typeX=columnX(lines[headerIndex].items,/^type$/i);
-  if(typeX===null){for(let i=Math.max(0,headerIndex-2);i<Math.min(lines.length,headerIndex+3);i++){const candidate=columnX(lines[i].items,/^type$/i);if(candidate!==null&&dateX!==null&&descriptionX!==null&&candidate>dateX&&candidate<descriptionX){typeX=candidate;break}}}
+  const typeHeader=/^(?:(?:transaction|activity)s+)?type$/i;
+  let typeX=columnX(lines[headerIndex].items,typeHeader);
+  if(typeX===null){for(let i=0;i<lines.length;i++){const candidate=columnX(lines[i].items,typeHeader);if(candidate!==null&&dateX!==null&&descriptionX!==null&&candidate>dateX&&candidate<descriptionX){typeX=candidate;break}}}
   const rowLines:LayoutLine[]=[];
   const bookingDateIn=(line:LayoutLine)=>{if(dateX===null)return false;const end=orderX!==null&&orderX>dateX?orderX:descriptionX!;const value=line.items.filter(item=>item.x>=dateX!-3&&item.x<end-2).map(item=>item.text).join(" ");return parseDate(value)!==null};
   const typeIn=(line:LayoutLine)=>typeX===null?"":line.items.filter(item=>item.x>=typeX!-4&&item.x<descriptionX!-2).map(item=>item.text).join(" ").replace(/\s+/g," ").trim();
