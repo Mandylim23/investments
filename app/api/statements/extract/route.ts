@@ -90,7 +90,7 @@ function extractCashLayoutRows(pages:LayoutLine[][]):Record<string,unknown>[]{
  return rows;
 }
 function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
- const allRows:Record<string,unknown>[]=[];let foundHeader=false;
+ const allRows:Record<string,unknown>[]=[];let foundHeader=false,lastHeader:LayoutLine[]|null=null;
  const textOf=(line:LayoutLine)=>line.items.map(item=>item.text).join(" ").replace(/\s+/g," ").trim();
  const columnX=(items:LayoutItem[],pattern:RegExp):number|null=>{
   for(let i=0;i<items.length;i++){
@@ -110,20 +110,23 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
  const moneyPattern=/\(?-?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2,6})?\)?(?:\s*(?:CR|DR))?/g;
  const datePattern=/\b(?:\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})\b/g;
  let activeCurrency:string|null=null;
- for(const lines of pages){
+ for(const sourceLines of pages){
+  let lines=sourceLines;
   let headerIndex=-1,dateX:number|null=null,orderX:number|null=null,descriptionX:number|null=null,amountX:number|null=null,currencyX:number|null=null,debitX:number|null=null,creditX:number|null=null,balanceX:number|null=null,forexX:number|null=null,baseAmountX:number|null=null,baseDebitX:number|null=null,baseCreditX:number|null=null,baseBalanceX:number|null=null;
+  const setHeader=(items:LayoutItem[])=>{const dates=columnXs(items,/^(?:(?:value|transaction|posting|booking|entry|effective|settlement)\s*)?date$/i);dateX=dates[0]??null;orderX=dates[1]??columnX(items,/^order\s*date$/i);descriptionX=columnX(items,/^(?:transaction\s*)?(?:description|details|narrative|particulars|remarks|reference)$/i);const amounts=columnXs(items,/^(?:amount|transaction\s+amount|transaction\s+value|value|debit\s*\/\s*credit|credits?\s*\/\s*debits?(?:\s+value)?(?:\s+in(?:\s+[A-Z]{3})?)?)$/i),currencies=columnXs(items,/^currency(?:\s+code)?$/i),debits=columnXs(items,/^(?:debit(?:\s+amount)?|withdrawal|paid\s+out|money\s+out)$/i),credits=columnXs(items,/^(?:credit(?:\s+amount)?|deposit|paid\s+in|money\s+in)$/i),balancesFound=columnXs(items,/^(?:(?:running|closing|current)\s+)?balance$/i);amountX=amounts[0]??null;baseAmountX=amounts[1]??null;currencyX=currencies[0]??null;debitX=debits[0]??null;baseDebitX=debits[1]??null;creditX=credits[0]??null;baseCreditX=credits[1]??null;balanceX=balancesFound[0]??null;baseBalanceX=balancesFound[1]??null;forexX=columnX(items,/^(?:forex|fx(?:\s+rate)?|exchange\s+rate)$/i)};
   for(let i=0;i<lines.length;i++){
    const labels=textOf(lines[i]).toLowerCase();
    const hasDate=/\b(?:value|transaction|posting|booking|entry|effective)?\s*date\b/.test(labels),hasDescription=/\b(?:description|details|narrative|particulars|remarks|reference)\b/.test(labels),hasAmount=/\b(?:amount|debit|credit|credits\s*\/\s*debits|withdrawal|deposit|balance|paid\s+in|paid\s+out)\b/.test(labels);
    if(hasDescription&&hasDate&&hasAmount){
-    headerIndex=i;const items=lines[i].items;const dates=columnXs(items,/^(?:(?:value|transaction|posting|booking|entry|effective|settlement)\s*)?date$/i);dateX=dates[0]??null;orderX=dates[1]??columnX(items,/^order\s*date$/i);descriptionX=columnX(items,/^(?:transaction\s*)?(?:description|details|narrative|particulars|remarks|reference)$/i);const amounts=columnXs(items,/^(?:amount|transaction\s+amount|transaction\s+value|value|debit\s*\/\s*credit|credits?\s*\/\s*debits?(?:\s+value)?(?:\s+in(?:\s+[A-Z]{3})?)?)$/i),currencies=columnXs(items,/^currency(?:\s+code)?$/i),debits=columnXs(items,/^(?:debit(?:\s+amount)?|withdrawal|paid\s+out|money\s+out)$/i),credits=columnXs(items,/^(?:credit(?:\s+amount)?|deposit|paid\s+in|money\s+in)$/i),balancesFound=columnXs(items,/^(?:(?:running|closing|current)\s+)?balance$/i);amountX=amounts[0]??null;baseAmountX=amounts[1]??null;currencyX=currencies[0]??null;debitX=debits[0]??null;baseDebitX=debits[1]??null;creditX=credits[0]??null;baseCreditX=credits[1]??null;balanceX=balancesFound[0]??null;baseBalanceX=balancesFound[1]??null;forexX=columnX(items,/^(?:forex|fx(?:\s+rate)?|exchange\s+rate)$/i);break;
+    headerIndex=i;lastHeader=[lines[i]];setHeader(lines[i].items);break;
    }
   }
+  if(headerIndex<0&&lastHeader){lines=[...lastHeader,...sourceLines];headerIndex=0;setHeader(lastHeader[0].items)}
   if(headerIndex<0)continue;
   foundHeader=true;
   for(const line of lines.slice(0,headerIndex)){const prefixCurrency=textOf(line).match(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*[:(\-]*\s*([A-Z]{3})\b/i)?.[1]?.toUpperCase();if(prefixCurrency)activeCurrency=prefixCurrency}
   if(descriptionX===null||(amountX===null&&(debitX===null||creditX===null)))continue;
-  const typeHeader=/^(?:(?:transaction|activity)s+)?type$/i;
+  const typeHeader=/^(?:(?:transaction|activity)\s+)?type$/i;
   let typeX=columnX(lines[headerIndex].items,typeHeader);
   if(typeX===null){for(let i=0;i<lines.length;i++){const candidate=columnX(lines[i].items,typeHeader);if(candidate!==null&&dateX!==null&&descriptionX!==null&&candidate>dateX&&candidate<descriptionX){typeX=candidate;break}}}
   const rowLines:LayoutLine[]=[];
