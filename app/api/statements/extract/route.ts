@@ -140,14 +140,14 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
   for(const sourceLine of lines.slice(headerIndex+1)){
    const sourceText=textOf(sourceLine);if(!sourceText||isStatementFooter(sourceText))continue;
    const sourceAccountCurrency=currencyFromAccountLabel(sourceText),isSection=/^(?:settled\s+transactions|transactions\s+total|total\s+transactions)$/i.test(sourceText.trim());
-   const hasBookingDate=bookingDateIn(sourceLine),sourceType=typeIn(sourceLine),currentGroup=rowLines.at(-1),groupHasDate=currentGroup?bookingDateIn(currentGroup):false,groupHasType=currentGroup?Boolean(typeIn(currentGroup)):false;
-   const startsNewGroup=!currentGroup||Boolean(sourceAccountCurrency)||isSection||containsBalanceLabel(sourceText)||(hasBookingDate&&groupHasDate)||(Boolean(sourceType)&&groupHasType&&!groupHasDate);
+   const hasBookingDate=bookingDateIn(sourceLine),sourceType=typeIn(sourceLine),isForexSummary=/^fx\s+gain\s*\/\s*loss\b/i.test(sourceText),currentGroup=rowLines.at(-1),groupHasDate=currentGroup?bookingDateIn(currentGroup):false,groupHasType=currentGroup?Boolean(typeIn(currentGroup)):false;
+   const startsNewGroup=!currentGroup||Boolean(sourceAccountCurrency)||isSection||isForexSummary||containsBalanceLabel(sourceText)||(hasBookingDate&&groupHasDate)||(Boolean(sourceType)&&groupHasType&&!groupHasDate);
    if(startsNewGroup){rowLines.push({...sourceLine,items:[...sourceLine.items]});continue}
    if(sourceLine.items.length){currentGroup!.items.push(...sourceLine.items);continue}
    rowLines.push({...sourceLine,items:[...sourceLine.items]});
   }
   for(const line of rowLines){
-   const rowText=textOf(line);if(!rowText||isStatementFooter(rowText))continue;
+   const rowText=textOf(line);if(!rowText||isStatementFooter(rowText))continue;const isForexSummary=/^fx\s+gain\s*\/\s*loss\b/i.test(rowText);
    const accountCurrency=currencyFromAccountLabel(rowText);if(accountCurrency)activeCurrency=accountCurrency;
    const subtitleCurrency=rowText.match(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*[:(\-]*\s*([A-Z]{3})\b/i)?.[1]?.toUpperCase();if(subtitleCurrency)activeCurrency=subtitleCurrency;
    const sortedX=[currencyX,debitX,creditX,balanceX,amountX,forexX,baseDebitX,baseCreditX,baseBalanceX,baseAmountX].filter((x):x is number=>x!==null&&x>descriptionX!).sort((a,b)=>a-b)[0];
@@ -188,7 +188,7 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
     const amountMatches=[...rowText.matchAll(moneyPattern)];
     if(amountMatches.length)amount=parseMoney(amountMatches.at(-1)?.[0]);
    }
-   if(debitX!==null||creditX!==null){if(!debit&&!credit&&!(isOpening||isCarried))continue;amount=debit-credit}else if(amount!==null){debit=amount>0?amount:0;credit=amount<0?Math.abs(amount):0}
+   if((debitX!==null||creditX!==null)&&!isForexSummary){if(!debit&&!credit&&!(isOpening||isCarried))continue;amount=debit-credit}else if(amount!==null){debit=amount>0?amount:0;credit=amount<0?Math.abs(amount):0}
    let balance=balanceText?parseMoney([...balanceText.matchAll(moneyPattern)].at(-1)?.[0]):null;
    let exchangeRate=forexText?parseMoney([...forexText.matchAll(moneyPattern)].at(-1)?.[0]):null;
    let baseDebit=baseDebitText?Math.abs(parseMoney([...baseDebitText.matchAll(moneyPattern)].at(-1)?.[0])??0):null;
@@ -199,6 +199,7 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
    const exchangeRateSource=exchangeRate===null?null:forexText?"statement":baseAmount!==null?"calculated":"statement";
    if(baseAmount!==null){if(isOpening||isCarried)baseBalance=baseAmount;else if(amount!==null&&amount<0)baseCredit=Math.abs(baseAmount);else if(amount!==null&&amount>0)baseDebit=Math.abs(baseAmount);else if(baseAmount<0)baseCredit=Math.abs(baseAmount);else if(baseAmount>0)baseDebit=baseAmount}
    if((isOpening||isCarried)&&!debit&&!credit&&balance!==null)amount=balance;
+   if(isForexSummary){amount=0;debit=0;credit=0}
    if(amount===null)continue;
    if(isOpening||isCarried){balance??=amount;debit=0;credit=0}
    if(!(isOpening||isCarried)&&!debit&&!credit){if(amount>0)debit=amount;else if(amount<0)credit=Math.abs(amount)}
@@ -209,9 +210,9 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
    if(/^(?:settled transactions|transactions total|total transactions)$/i.test(`${typeText} ${description}`.trim()))continue;
    if(isOpening||isCarried){
     allRows.push({txn_date:valueDate??"",description:isOpening?"Balance brought forward":"Balance carried forward",amount,debit,credit,balance,currency_code:rowCurrency,exchange_rate:exchangeRate,exchange_rate_source:exchangeRateSource,base_debit:baseDebit,base_credit:baseCredit,base_balance:baseBalance,base_debit_source:baseDebit===null?null:"statement",base_credit_source:baseCredit===null?null:"statement",base_balance_source:baseBalance===null?null:"statement",category:"cash",_balanceKind:isOpening?"opening":"carried"});
-   }else if(typeText&&description&&((valueDate!==null)||baseAmount!==null||amount!==null)){
-    const category=categoryFor(`${description} ${typeText}`);
-    allRows.push({txn_date:valueDate??"",description,amount,debit,credit,balance,currency_code:rowCurrency,exchange_rate:exchangeRate,exchange_rate_source:exchangeRateSource,base_debit:baseDebit,base_credit:baseCredit,base_balance:baseBalance,base_debit_source:baseDebit===null?null:"statement",base_credit_source:baseCredit===null?null:"statement",base_balance_source:baseBalance===null?null:"statement",extracted_fields:typeText?{statement_type:typeText}:{},category,_needsStatementDate:valueDate===null});
+   }else if(((typeText&&description&&((valueDate!==null)||baseAmount!==null||amount!==null))||(isForexSummary&&description&&baseAmount!==null))){
+    const statementType=typeText||(isForexSummary?"FX Gain/Loss":""),category=categoryFor(`${description} ${statementType}`);
+    allRows.push({txn_date:valueDate??"",description,amount,debit,credit,balance,currency_code:rowCurrency,exchange_rate:exchangeRate,exchange_rate_source:exchangeRateSource,base_debit:baseDebit,base_credit:baseCredit,base_balance:baseBalance,base_debit_source:baseDebit===null?null:"statement",base_credit_source:baseCredit===null?null:"statement",base_balance_source:baseBalance===null?null:"statement",extracted_fields:statementType?{statement_type:statementType}:{},category,_needsStatementDate:valueDate===null});
    }
   }
  }
