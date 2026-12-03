@@ -52,7 +52,8 @@ function categoryFor(description:string){
  if(/\b(?:subscription|investments?|purchase|buy)\b/.test(value))return "Buy";
  return "unreviewed";
 }
-function isStatementFooter(value:string){return /\bgst\s*reg(?:istration)?\.?\s*no\b/i.test(value)||/\bregistered\s+for\b.{0,100}\b(?:goods\s*(?:and|&)\s*services\s*tax|gst)\b/i.test(value)||/\bpage\s*(?:\d+\s*)?of\s*(?:\d+)?\b/i.test(value)}
+function isStatementFooter(value:string){return /\bgst\s*reg(?:istration)?\.?\s*no\b/i.test(value)||/\bregistered\s+for\b.{0,100}\b(?:goods\s*(?:and|&)\s*services\s*tax|gst)\b/i.test(value)||/\bpage\s*(?:\d+\s*)?of\s*(?:\d+)?\b/i.test(value)||/^\s*(?:page\s*)?\d+\s*(?:of\s*\d+)?\s*$/i.test(value)}
+function isInformationalPage(value:string){return /\b(?:accounting policies|base rate descriptions and information service pages|important notice)\b/i.test(value)}
 function currencyFromAccountLabel(value:string):string|null{
  const text=value.toLowerCase();
  const currencies:[RegExp,string][]=[[/\b(?:norwegian\s+krone|nok)\b/i,"NOK"],[/\b(?:japanese\s+yen|jpy)\b/i,"JPY"],[/\b(?:euro|eur)\b/i,"EUR"],[/\b(?:u\.?s\.?\s*dollar|us\s*dollar|usd)\b/i,"USD"],[/\b(?:swedish\s+krona|sek)\b/i,"SEK"],[/\b(?:danish\s+krone|dkk)\b/i,"DKK"],[/\b(?:swiss\s+franc|chf)\b/i,"CHF"],[/\b(?:british\s+pound|pound\s+sterling|gbp)\b/i,"GBP"],[/\b(?:singapore\s+dollar|sgd)\b/i,"SGD"],[/\b(?:australian\s+dollar|aud)\b/i,"AUD"],[/\b(?:canadian\s+dollar|cad)\b/i,"CAD"],[/\b(?:hong\s*kong\s+dollar|hkd)\b/i,"HKD"],[/\b(?:malaysian\s+ringgit|myr)\b/i,"MYR"]];
@@ -111,6 +112,9 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
  const datePattern=/\b(?:\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})\b/g;
  let activeCurrency:string|null=null;
  for(const sourceLines of pages){
+  const pageText=sourceLines.map(textOf).join(" ");
+  if(isInformationalPage(pageText)){lastHeader=null;continue}
+  if(/\bsecurity transactions\b/i.test(pageText))lastHeader=null;
   let lines=sourceLines;
   let headerIndex=-1,dateX:number|null=null,orderX:number|null=null,descriptionX:number|null=null,amountX:number|null=null,currencyX:number|null=null,debitX:number|null=null,creditX:number|null=null,balanceX:number|null=null,forexX:number|null=null,baseAmountX:number|null=null,baseDebitX:number|null=null,baseCreditX:number|null=null,baseBalanceX:number|null=null;
   const setHeader=(items:LayoutItem[])=>{const dates=columnXs(items,/^(?:(?:value|transaction|posting|booking|entry|effective|settlement)\s*)?date$/i);dateX=dates[0]??null;orderX=dates[1]??columnX(items,/^order\s*date$/i);descriptionX=columnX(items,/^(?:transaction\s*)?(?:description|details|narrative|particulars|remarks|reference)$/i);const amounts=columnXs(items,/^(?:amount|transaction\s+amount|transaction\s+value|value|debit\s*\/\s*credit|credits?\s*\/\s*debits?(?:\s+value)?(?:\s+in(?:\s+[A-Z]{3})?)?)$/i),currencies=columnXs(items,/^currency(?:\s+code)?$/i),debits=columnXs(items,/^(?:debit(?:\s+amount)?|withdrawal|paid\s+out|money\s+out)$/i),credits=columnXs(items,/^(?:credit(?:\s+amount)?|deposit|paid\s+in|money\s+in)$/i),balancesFound=columnXs(items,/^(?:(?:running|closing|current)\s+)?balance$/i);amountX=amounts[0]??null;baseAmountX=amounts[1]??null;currencyX=currencies[0]??null;debitX=debits[0]??null;baseDebitX=debits[1]??null;creditX=credits[0]??null;baseCreditX=credits[1]??null;balanceX=balancesFound[0]??null;baseBalanceX=balancesFound[1]??null;forexX=columnX(items,/^(?:forex|fx(?:\s+rate)?|exchange\s+rate)$/i)};
@@ -294,6 +298,6 @@ export async function POST(request:Request){
   const sectionCurrency=text.match(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*(?:in\s+)?[:(\-]*\s*([A-Z]{3})\b/i)?.[1]?.toUpperCase()??currencyFromAccountLabel(text);
   const currencyCode=sectionCurrency??(/\bNOK\b|norwegian\s+krone/i.test(text)?"NOK":/\bJPY\b|japanese\s+yen/i.test(text)?"JPY":/\bMYR\b|RM\s?\d/i.test(text)?"MYR":/\bSGD\b|S\$\s?\d/i.test(text)?"SGD":/\bGBP\b|£\s?\d/i.test(text)?"GBP":/\bEUR\b|€\s?\d/i.test(text)?"EUR":/\bAUD\b/i.test(text)?"AUD":/\bSEK\b/i.test(text)?"SEK":/\bUSD\b|US\$\s?\d|U\.?S\.?\s*dollar/i.test(text)?"USD":"USD");
   const normalizedTransactions=transactions.map(row=>({...row,currency_code:row.currency_code??currencyCode,base_currency_code:"USD"}));
-  return NextResponse.json({transactions:normalizedTransactions,period_start:periodMatch?parseDate(periodMatch[1]):brought&&brought.txn_date?nextDay(String(brought.txn_date)):dates[0],period_end:periodMatch?parseDate(periodMatch[2]):carried?.txn_date||dates.at(-1),currency_code:currencyCode,base_currency_code:"USD",pages:transactions.length,parser_version:"split-row-v4"});
+  return NextResponse.json({transactions:normalizedTransactions,period_start:periodMatch?parseDate(periodMatch[1]):brought&&brought.txn_date?nextDay(String(brought.txn_date)):dates[0],period_end:periodMatch?parseDate(periodMatch[2]):carried?.txn_date||dates.at(-1),currency_code:currencyCode,base_currency_code:"USD",pages:transactions.length,parser_version:"split-row-v5"});
  }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Unexpected PDF extraction error."},{status:500})}
 }
