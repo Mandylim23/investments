@@ -42,17 +42,17 @@ function nextDay(value:string){const date=new Date(`${value}T00:00:00Z`);date.se
 function categoryFor(description:string){
  const value=description.toLowerCase();
  if(/\bfx gain\s*\/\s*loss\b/.test(value))return "FX Gain/Loss";
- if(/\b(?:tax\s+(?:expense|expenses|payment|withholding|withheld)|withholding\s+tax|tax\s+wh)\b/.test(value))return "Tax WH";
+ if(/\b(?:tax\s+(?:expense|expenses|payment|withholding|withheld)|withholding\s+tax|withhol.{0,2}ng\s+tax|tax\s+wh)\b/.test(value))return "Tax WH";
  if(/\b(?:expenses?\s+(?:and|&)\s+fees(?:\s+payment)?|security\s+charges)\b/.test(value))return "Security charges";
  if(/\bfees\s+and\s+commissions\b|\b(?:bank\s+charges|bank\s+fees?)\b/.test(value))return "Bank charges";
  if(/\boutgoing\s+remittance\b/.test(value))return "Expenses";
  if(/\binterest\b/.test(value))return "Interest";
  if(/\bdividend\b/.test(value))return "Dividend";
- if(/\b(?:return\s+of\s+capital|capital\s+return|realized\s+gain|realised\s+gain)\b/.test(value))return "Sales";
+ if(/\b(?:return\s+of\s+capital|capital\s+return|capital\s+gain|realized\s+gain|realised\s+gain)\b/.test(value))return "Sales";
  if(/\b(?:subscription|investments?|purchase|buy)\b/.test(value))return "Buy";
  return "unreviewed";
 }
-function isStatementFooter(value:string){return /\bgst\s*reg(?:istration)?\.?\s*no\b/i.test(value)||/\bregistered\s+for\b.{0,100}\b(?:goods\s*(?:and|&)\s*services\s*tax|gst)\b/i.test(value)||/\bpage\s*(?:\d+\s*)?of\s*(?:\d+)?\b/i.test(value)||/^\s*(?:page\s*)?\d+\s*(?:of\s*\d+)?\s*$/i.test(value)}
+function isStatementFooter(value:string){return /\bgst\s*reg(?:istration)?\.?\s*no\b/i.test(value)||/\bregistered\s+for\b.{0,100}\b(?:goods\s*(?:and|&)\s*services\s*tax|gst)\b/i.test(value)||/\bpage\s*(?:\d+\s*)?of\s*(?:\d+)?\b/i.test(value)||/\b[A-Z]{3}\s+\d+\s+of\s+\d+\b/i.test(value)||/^\s*(?:page\s*)?\d+\s*(?:of\s*\d+)?\s*$/i.test(value)}
 function isInformationalPage(value:string){return /\b(?:accounting policies|base rate descriptions and information service pages|important notice)\b/i.test(value)}
 function currencyFromAccountLabel(value:string):string|null{
  const text=value.toLowerCase();
@@ -60,13 +60,16 @@ function currencyFromAccountLabel(value:string):string|null{
  return currencies.find(([pattern])=>pattern.test(text))?.[1]??null;
 }
 function extractCashLayoutRows(pages:LayoutLine[][]):Record<string,unknown>[]{
- const rows:Record<string,unknown>[]=[];let activeCurrency:string|null=null,inCashSection=false;
+ const rows:Record<string,unknown>[]=[];let activeCurrency:string|null=null,inCashSection=false,cashSectionClosed=false;
  const moneyPattern=/\(?-?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2,6})?\)?(?:\s*(?:CR|DR))?/g;
  const datePattern=/\b(?:\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})\b/g;
- for(const lines of pages)for(const line of lines){
+ for(const lines of pages){if(cashSectionClosed)break;for(const line of lines){
   const rowText=line.items.map(item=>item.text).join(" ").replace(/\s+/g," ").trim();if(!rowText||isStatementFooter(rowText))continue;
+  if(inCashSection&&/^\s*(?:other products|security transactions|investment transactions|portfolio transactions|holdings|receipt\s*\/\s*disbursement)\b/i.test(rowText)){inCashSection=false;cashSectionClosed=true;break}
   const sectionCurrency=rowText.match(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*(?:in\s+)?[:(\-]*\s*([A-Z]{3})\b/i)?.[1]?.toUpperCase();if(sectionCurrency)activeCurrency=sectionCurrency;
-  if(/\bcash\s+(?:transactions?|accounts?|activity|movements?)\b/i.test(rowText))inCashSection=true;
+  const accountCurrency=currencyFromAccountLabel(rowText);if(accountCurrency)activeCurrency=accountCurrency;
+  if(inCashSection&&line.items.length<=2){const standaloneCurrency=line.items.map(item=>item.text.trim()).find(item=>/^[A-Z]{3}$/.test(item));if(standaloneCurrency)activeCurrency=standaloneCurrency}
+  if(/^\s*cash\s+accounts(?:\s+[A-Z]{3})?\s*$/i.test(rowText))inCashSection=true;
   if(/\b(?:security|investment|portfolio)\s+(?:transactions?|holdings|activity)\b/i.test(rowText))inCashSection=false;
   if(!inCashSection)continue;
   const normalized=rowText.toLowerCase(),isOpening=/\b(opening balance|balance brought forward|brought forward|bal(?:ance)?\s+b\/?f)\b/.test(normalized),isCarried=/\b(month end balance|closing balance|balance carried forward|carried forward|bal(?:ance)?\s+c\/?f)\b/.test(normalized);
@@ -83,11 +86,11 @@ function extractCashLayoutRows(pages:LayoutLine[][]):Record<string,unknown>[]{
   let description=line.items.filter(item=>item.x>dateEnd+2&&item.x<firstMoneyX-2).map(item=>item.text).join(" ").replace(/\s+/g," ").trim();
   if(!description){description=rowText;for(const match of dates)description=description.replace(match[0]," ");for(const item of moneyValues)description=description.replace(item.toString()," ");description=description.replace(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*(?:in\s+)?[:(\-]*\s*[A-Z]{3}/ig," ").replace(/\s+/g," ").trim()}
   for(const match of dates)description=description.replace(match[0]," ");
-  if(!description||!(isOpening||isCarried))continue;
+  if(!description||(!(isOpening||isCarried)&&(!date||!/[\p{L}]{2,}/u.test(description))))continue;
   const txnDate=date??(isOpening||isCarried?parsedDates.at(-1)?.value:null);if(!txnDate&&!isOpening&&!isCarried)continue;
   const debit=!(isOpening||isCarried)&&amount>0?amount:0,credit=!(isOpening||isCarried)&&amount<0?Math.abs(amount):0;
   rows.push({txn_date:txnDate??"",description:isOpening?"Balance brought forward":isCarried?"Balance carried forward":description,amount,debit,credit,balance,currency_code:activeCurrency,category:isOpening||isCarried?"cash":categoryFor(description),_balanceKind:isOpening?"opening":isCarried?"carried":undefined});
- }
+ }}
  return rows;
 }
 function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
@@ -150,13 +153,13 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
    const rowText=textOf(line);if(!rowText||isStatementFooter(rowText))continue;const isForexSummary=/^fx\s+gain\s*\/\s*loss\b/i.test(rowText);
    const accountCurrency=currencyFromAccountLabel(rowText);if(accountCurrency)activeCurrency=accountCurrency;
    const subtitleCurrency=rowText.match(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*[:(\-]*\s*([A-Z]{3})\b/i)?.[1]?.toUpperCase();if(subtitleCurrency)activeCurrency=subtitleCurrency;
-   const sortedX=[currencyX,debitX,creditX,balanceX,amountX,forexX,baseDebitX,baseCreditX,baseBalanceX,baseAmountX].filter((x):x is number=>x!==null&&x>descriptionX!).sort((a,b)=>a-b)[0];
+    const sortedX=([currencyX,debitX,creditX,balanceX,amountX,forexX,baseDebitX,baseCreditX,baseBalanceX,baseAmountX] as (number|null)[]).filter(x=>x!==null&&x>descriptionX!).map(x=>x as number).sort((a,b)=>a-b)[0];
    const descEnd=sortedX??(line.items.at(-1)?.x??descriptionX+500)+1;
    const valueEnd=orderX!==null&&dateX!==null&&orderX>dateX?orderX:descriptionX;
-   const dateText=dateX===null?"":line.items.filter(item=>item.x>=dateX-3&&item.x<valueEnd-2).map(item=>item.text).join(" ").trim();
+    const dateText=dateX===null?"":line.items.filter(item=>item.x>=dateX!-3&&item.x<valueEnd-2).map(item=>item.text).join(" ").trim();
    const descriptionItems=line.items.filter(item=>item.x>=descriptionX!-3&&item.x<descEnd-2);
    const columnAmount=(x:number|null,nextX:number|null)=>x===null?null:line.items.filter(item=>item.x>=x-4&&(nextX===null||item.x<nextX-2)).map(item=>item.text).join(" ").trim();
-   let rowBaseAmountX=baseAmountX;
+    let rowBaseAmountX:number|null=baseAmountX;
    if(rowBaseAmountX===null&&amountX!==null&&debitX===null&&creditX===null){const numericPositions=line.items.filter(item=>item.x>=amountX!-4&&parseMoney(item.text)!==null).map(item=>item.x).sort((a,b)=>a-b),separated:number[]=[];for(const x of numericPositions)if(!separated.length||x-separated.at(-1)!>40)separated.push(x);if(separated.length>=2)rowBaseAmountX=separated.at(-1)!}
    const amountText=columnAmount(amountX,rowBaseAmountX??forexX??baseDebitX??baseCreditX??baseBalanceX);
    const debitText=columnAmount(debitX,creditX??balanceX);
@@ -216,7 +219,18 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
    }
   }
  }
- if(!allRows.length){const looseRows=extractCashLayoutRows(pages);if(looseRows.length){allRows.push(...looseRows);foundHeader=true}}
+ const looseRows=extractCashLayoutRows(pages);
+ if(looseRows.length){
+  if(looseRows.some(row=>!row._balanceKind&&row.txn_date)){allRows.splice(0,allRows.length,...looseRows);foundHeader=true}
+  const sameRow=(left:Record<string,unknown>,right:Record<string,unknown>)=>{
+   if(String(left.currency_code??"")!==String(right.currency_code??"")||String(left.txn_date??"")!==String(right.txn_date??""))return false;
+   if(Math.abs(Number(left.amount??0)-Number(right.amount??0))>0.005)return false;
+   const leftDescription=String(left.description??"").toLowerCase(),rightDescription=String(right.description??"").toLowerCase();
+   return leftDescription===rightDescription||leftDescription.includes(rightDescription)||rightDescription.includes(leftDescription);
+  };
+  if(!looseRows.some(row=>!row._balanceKind&&row.txn_date)){const unmatched=[...allRows];for(const row of looseRows){const duplicateIndex=unmatched.findIndex(existing=>sameRow(existing,row));if(duplicateIndex>=0)unmatched.splice(duplicateIndex,1);else allRows.push(row)}}
+  foundHeader=true;
+ }
  if(!foundHeader)return null;
  const maturityRange=/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}\s*[-–]\s*\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}$/i;
  for(let index=1;index<allRows.length;){
@@ -236,8 +250,7 @@ function extractTableRows(pages:LayoutLine[][]):Record<string,unknown>[]|null{
  if(statementEndDate)for(const row of allRows)if(row._needsStatementDate)row.txn_date=statementEndDate;
  const carried=allRows.find(row=>row._balanceKind==="carried");
  if(carried&&(!carried.txn_date||carried.txn_date==="")&&datedTransactions.length){const lastDate=datedTransactions.at(-1)!;carried.txn_date=new Date(Date.UTC(Number(lastDate.slice(0,4)),Number(lastDate.slice(5,7)),0)).toISOString().slice(0,10)}
- const opening=allRows.find(row=>row._balanceKind==="opening");
- if(opening&&(!opening.txn_date||opening.txn_date==="")){const carriedDate=typeof carried?.txn_date==="string"&&carried.txn_date?carried.txn_date:null;const firstDate=datedTransactions[0];const inferred=carriedDate?previousMonthEnd(carriedDate):firstDate?previousMonthEnd(firstDate):null;if(inferred)opening.txn_date=inferred}
+ for(const opening of allRows.filter(row=>row._balanceKind==="opening"&&(!row.txn_date||row.txn_date===""))){const code=String(opening.currency_code??"USD"),currencyDates=allRows.filter(row=>!row._balanceKind&&row.currency_code===code&&typeof row.txn_date==="string"&&row.txn_date).map(row=>String(row.txn_date)).sort(),currencyCarried=allRows.find(row=>row._balanceKind==="carried"&&row.currency_code===code),carriedDate=typeof currencyCarried?.txn_date==="string"&&currencyCarried.txn_date?currencyCarried.txn_date:null,firstDate=currencyDates[0],inferred=carriedDate?previousMonthEnd(carriedDate):firstDate?previousMonthEnd(firstDate):null;if(inferred)opening.txn_date=inferred}
  const balances=new Map<string,number>();
  for(const row of allRows){const code=typeof row.currency_code==="string"?row.currency_code:"USD";const sourceBalance=typeof row.balance==="number"?row.balance:null;
     if(row._balanceKind==="opening"){const opening=sourceBalance??Number(row.amount);row.amount=opening;row.balance=opening;balances.set(code,opening);continue}
