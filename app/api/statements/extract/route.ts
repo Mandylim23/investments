@@ -82,9 +82,9 @@ function extractHoldingRows(pages:LayoutLine[][]):Record<string,unknown>[]{
    if(ccy&&unitItem&&dateItem){
     flush();
     const nameParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!/^[A-Z0-9]{10,}$/.test(value));
-    const costItem=sorted.find(item=>item.x>=385&&item.x<485&&money(item)!==null),marketItem=sorted.find(item=>item.x>=650&&item.x<720&&money(item)!==null);
+    const costItem=sorted.find(item=>item.x>=385&&item.x<485&&money(item)!==null),marketItem=sorted.find(item=>item.x>=650&&item.x<720&&money(item)!==null),totalMarketItem=sorted.find(item=>item.x>=745&&item.x<800&&money(item)!==null);
     if(!nameParts.length||!marketItem)continue;
-    current={security_name:nameParts.join(" "),asset_class:assetClass,currency_code:ccy.text.toUpperCase(),units:money(unitItem),cost_value:costItem?money(costItem):null,market_value:money(marketItem),accrued_interest:null,unrealized_pnl:null,source_page:pageIndex+1,is_reviewed:false};
+    current={security_name:nameParts.join(" "),asset_class:assetClass,currency_code:ccy.text.toUpperCase(),units:money(unitItem),cost_value:costItem?money(costItem):null,market_value:money(marketItem),total_market_value:totalMarketItem?money(totalMarketItem):null,accrued_interest:null,unrealized_pnl:null,source_page:pageIndex+1,is_reviewed:false};
     continue;
    }
    if(!current)continue;
