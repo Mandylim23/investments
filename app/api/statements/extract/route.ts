@@ -59,6 +59,42 @@ function currencyFromAccountLabel(value:string):string|null{
  const currencies:[RegExp,string][]=[[/\b(?:norwegian\s+krone|nok)\b/i,"NOK"],[/\b(?:japanese\s+yen|jpy)\b/i,"JPY"],[/\b(?:euro|eur)\b/i,"EUR"],[/\b(?:u\.?s\.?\s*dollar|us\s*dollar|usd)\b/i,"USD"],[/\b(?:swedish\s+krona|sek)\b/i,"SEK"],[/\b(?:danish\s+krone|dkk)\b/i,"DKK"],[/\b(?:swiss\s+franc|chf)\b/i,"CHF"],[/\b(?:british\s+pound|pound\s+sterling|gbp)\b/i,"GBP"],[/\b(?:singapore\s+dollar|sgd)\b/i,"SGD"],[/\b(?:australian\s+dollar|aud)\b/i,"AUD"],[/\b(?:canadian\s+dollar|cad)\b/i,"CAD"],[/\b(?:hong\s*kong\s+dollar|hkd)\b/i,"HKD"],[/\b(?:malaysian\s+ringgit|myr)\b/i,"MYR"]];
  return currencies.find(([pattern])=>pattern.test(text))?.[1]??null;
 }
+function extractHoldingRows(pages:LayoutLine[][]):Record<string,unknown>[]{
+ const rows:Record<string,unknown>[]=[];let assetClass:"bond"|"equity"|"private_equity"|null=null,current:Record<string,unknown>|null=null;
+ const flush=()=>{if(current&&String(current.security_name??"").trim())rows.push({...current,security_name:String(current.security_name).replace(/\s+/g," ").trim()});current=null};
+ const money=(item:LayoutItem)=>parseMoney(item.text);
+ for(let pageIndex=0;pageIndex<pages.length;pageIndex++){
+  const lines=pages[pageIndex],pageText=lines.map(line=>line.items.map(item=>item.text).join(" ")).join(" ");
+  const hasHoldingColumns=/\b(?:nominal|units)\b/i.test(pageText)&&/\b(?:average cost|avg\.?\s*unit cost)\b/i.test(pageText)&&/\bmarket value\b/i.test(pageText)&&/\baccrued interest\b/i.test(pageText);
+  if(!hasHoldingColumns)continue;
+  for(const line of lines){
+   const text=line.items.map(item=>item.text).join(" ").replace(/\s+/g," ").trim();if(!text||isStatementFooter(text))continue;
+   const heading=line.items.filter(item=>item.x<170).map(item=>item.text).join(" ").replace(/\s+/g," ").trim();
+   if(/^private\s+equity(?:\s+\(continued\))?$/i.test(heading)){flush();assetClass="private_equity";continue}
+   if(/^fixed\s+income(?:\s+\(continued\))?$/i.test(heading)){flush();assetClass="bond";continue}
+   if(/^equity(?:\s+\(continued\))?$/i.test(heading)){flush();assetClass="equity";continue}
+   if(/^total\s+(?:fixed\s+income|equity|private\s+equity)\b/i.test(text)){flush();continue}
+   if(/(?:\b(?:nominal|units)\b)/i.test(text)&&/\b(?:average cost|avg\.?\s*unit cost)\b/i.test(text)&&/\baccrued interest\b/i.test(text))continue;
+   if(!assetClass)continue;
+   const sorted=[...line.items].sort((a,b)=>a.x-b.x),ccy=sorted.find(item=>item.x>=165&&item.x<235&&/^[A-Z]{3}$/.test(item.text)),unitItem=sorted.find(item=>item.x>=230&&item.x<292&&money(item)!==null),dateItem=sorted.find(item=>item.x>=282&&item.x<345&&parseDate(item.text)!==null);
+   if(ccy&&unitItem&&dateItem){
+    flush();
+    const nameParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!/^[A-Z0-9]{10,}$/.test(value));
+    const costItem=sorted.find(item=>item.x>=385&&item.x<485&&money(item)!==null),marketItem=sorted.find(item=>item.x>=650&&item.x<720&&money(item)!==null);
+    if(!nameParts.length||!marketItem)continue;
+    current={security_name:nameParts.join(" "),asset_class:assetClass,currency_code:ccy.text.toUpperCase(),units:money(unitItem),cost_value:costItem?money(costItem):null,market_value:money(marketItem),accrued_interest:null,unrealized_pnl:null,source_page:pageIndex+1,is_reviewed:false};
+    continue;
+   }
+   if(!current)continue;
+   const descriptionParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!/^[A-Z0-9]{10,}$/.test(value)&&!/^(?:total|investment grade|non-investment grade|corporate)$/i.test(value));
+   if(descriptionParts.length){const prior=String(current.security_name??"");current.security_name=`${prior} ${descriptionParts.join(" ")}`.trim()}
+   const accruedItem=sorted.find(item=>item.x>=680&&item.x<745&&money(item)!==null);if(accruedItem)current.accrued_interest=money(accruedItem);
+  }
+  flush();
+ }
+ flush();
+ return rows;
+}
 function extractCashLayoutRows(pages:LayoutLine[][]):Record<string,unknown>[]{
  const rows:Record<string,unknown>[]=[];let activeCurrency:string|null=null,inCashSection=false,cashSectionClosed=false;
  const moneyPattern=/\(?-?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2,6})?\)?(?:\s*(?:CR|DR))?/g;
@@ -312,6 +348,6 @@ export async function POST(request:Request){
   const sectionCurrency=text.match(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*(?:in\s+)?[:(\-]*\s*([A-Z]{3})\b/i)?.[1]?.toUpperCase()??currencyFromAccountLabel(text);
   const currencyCode=sectionCurrency??(/\bNOK\b|norwegian\s+krone/i.test(text)?"NOK":/\bJPY\b|japanese\s+yen/i.test(text)?"JPY":/\bMYR\b|RM\s?\d/i.test(text)?"MYR":/\bSGD\b|S\$\s?\d/i.test(text)?"SGD":/\bGBP\b|£\s?\d/i.test(text)?"GBP":/\bEUR\b|€\s?\d/i.test(text)?"EUR":/\bAUD\b/i.test(text)?"AUD":/\bSEK\b/i.test(text)?"SEK":/\bUSD\b|US\$\s?\d|U\.?S\.?\s*dollar/i.test(text)?"USD":"USD");
   const normalizedTransactions=transactions.map(row=>({...row,currency_code:row.currency_code??currencyCode,base_currency_code:"USD"}));
-  return NextResponse.json({transactions:normalizedTransactions,period_start:periodMatch?parseDate(periodMatch[1]):brought&&brought.txn_date?nextDay(String(brought.txn_date)):dates[0],period_end:periodMatch?parseDate(periodMatch[2]):carried?.txn_date||dates.at(-1),currency_code:currencyCode,base_currency_code:"USD",pages:transactions.length,parser_version:"split-row-v5"});
+  return NextResponse.json({transactions:normalizedTransactions,holdings:extractHoldingRows(layout),period_start:periodMatch?parseDate(periodMatch[1]):brought&&brought.txn_date?nextDay(String(brought.txn_date)):dates[0],period_end:periodMatch?parseDate(periodMatch[2]):carried?.txn_date||dates.at(-1),currency_code:currencyCode,base_currency_code:"USD",pages:transactions.length,parser_version:"split-row-v5"});
  }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Unexpected PDF extraction error."},{status:500})}
 }
