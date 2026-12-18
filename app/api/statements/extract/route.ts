@@ -86,6 +86,7 @@ function extractHoldingRows(pages:LayoutLine[][]):Record<string,unknown>[]{
     continue;
    }
    if(!current)continue;
+   if(/^(?:investment grade|non-investment grade|corporate)\b/i.test(text))continue;
    const descriptionParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!/^[A-Z0-9]{10,}$/.test(value)&&!/^(?:total|investment grade|non-investment grade|corporate)$/i.test(value));
    if(descriptionParts.length){const prior=String(current.security_name??"");current.security_name=`${prior} ${descriptionParts.join(" ")}`.trim()}
    const accruedItem=sorted.find(item=>item.x>=680&&item.x<745&&money(item)!==null);if(accruedItem)current.accrued_interest=money(accruedItem);
