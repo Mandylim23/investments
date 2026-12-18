@@ -60,7 +60,7 @@ function currencyFromAccountLabel(value:string):string|null{
  return currencies.find(([pattern])=>pattern.test(text))?.[1]??null;
 }
 function extractHoldingRows(pages:LayoutLine[][]):Record<string,unknown>[]{
- const rows:Record<string,unknown>[]=[];let assetClass:"bond"|"equity"|"private_equity"|null=null,current:Record<string,unknown>|null=null;
+ const rows:Record<string,unknown>[]=[];let assetClass:"bond"|"equity"|"private_equity"|null=null,current:Record<string,unknown>|null=null,skipSubtotalContinuation=false;
  const flush=()=>{if(current&&String(current.security_name??"").trim())rows.push({...current,security_name:String(current.security_name).replace(/\s+/g," ").trim()});current=null};
  const money=(item:LayoutItem)=>parseMoney(item.text);
  for(let pageIndex=0;pageIndex<pages.length;pageIndex++){
@@ -73,10 +73,12 @@ function extractHoldingRows(pages:LayoutLine[][]):Record<string,unknown>[]{
    if(/^private\s+equity(?:\s+\(continued\))?$/i.test(heading)){flush();assetClass="private_equity";continue}
    if(/^fixed\s+income(?:\s+\(continued\))?$/i.test(heading)){flush();assetClass="bond";continue}
    if(/^equity(?:\s+\(continued\))?$/i.test(heading)){flush();assetClass="equity";continue}
-   if(/^total\s+(?:fixed\s+income|equity|private\s+equity)\b/i.test(text)){flush();continue}
+   if(/^total\s+(?:fixed\s+income|equity|private\s+equity)\b/i.test(text)){flush();skipSubtotalContinuation=false;continue}
    if(/(?:\b(?:nominal|units)\b)/i.test(text)&&/\b(?:average cost|avg\.?\s*unit cost)\b/i.test(text)&&/\baccrued interest\b/i.test(text))continue;
-   if(!assetClass)continue;
    const sorted=[...line.items].sort((a,b)=>a.x-b.x),ccy=sorted.find(item=>item.x>=165&&item.x<235&&/^[A-Z]{3}$/.test(item.text)),unitItem=sorted.find(item=>item.x>=230&&item.x<292&&money(item)!==null),dateItem=sorted.find(item=>item.x>=282&&item.x<345&&parseDate(item.text)!==null);
+   if(/^(?:investment grade|non-investment grade|corporate)\b/i.test(text)){skipSubtotalContinuation=true;continue}
+   if(skipSubtotalContinuation){skipSubtotalContinuation=false;if(!(ccy&&unitItem&&dateItem))continue}
+   if(!assetClass)continue;
    if(ccy&&unitItem&&dateItem){
     flush();
     const nameParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!/^[A-Z0-9]{10,}$/.test(value));
@@ -86,7 +88,6 @@ function extractHoldingRows(pages:LayoutLine[][]):Record<string,unknown>[]{
     continue;
    }
    if(!current)continue;
-   if(/^(?:investment grade|non-investment grade|corporate)\b/i.test(text))continue;
    const descriptionParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!/^[A-Z0-9]{10,}$/.test(value)&&!/^(?:total|investment grade|non-investment grade|corporate)$/i.test(value));
    if(descriptionParts.length){const prior=String(current.security_name??"");current.security_name=`${prior} ${descriptionParts.join(" ")}`.trim()}
    const accruedItem=sorted.find(item=>item.x>=680&&item.x<745&&money(item)!==null);if(accruedItem)current.accrued_interest=money(accruedItem);
