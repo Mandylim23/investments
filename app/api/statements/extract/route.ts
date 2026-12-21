@@ -98,6 +98,13 @@ function extractHoldingRows(pages:LayoutLine[][]):Record<string,unknown>[]{
  flush();
  return rows;
 }
+function extractHoldingStatementTotal(pages:LayoutLine[][]):number|null{
+ const summaryPage=pages.find(lines=>lines.some(line=>line.items.some(item=>/\bholdings summary\b/i.test(item.text))));
+ if(!summaryPage)return null;
+ const totalLine=summaryPage.find(line=>line.items.some(item=>item.x<170&&/^fixed income$/i.test(item.text.trim()))&&line.items.some(item=>item.x>=740&&item.x<810&&parseMoney(item.text)!==null));
+ const totalItem=totalLine?.items.find(item=>item.x>=740&&item.x<810&&parseMoney(item.text)!==null);
+ return totalItem?parseMoney(totalItem.text):null;
+}
 function extractCashLayoutRows(pages:LayoutLine[][]):Record<string,unknown>[]{
  const rows:Record<string,unknown>[]=[];let activeCurrency:string|null=null,inCashSection=false,cashSectionClosed=false;
  const moneyPattern=/\(?-?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{2,6})?\)?(?:\s*(?:CR|DR))?/g;
@@ -351,6 +358,6 @@ export async function POST(request:Request){
   const sectionCurrency=text.match(/(?:cash\s+(?:accounts?|transactions?|activity|movements?)|account\s+currency|currency(?:\s+code)?)\s*(?:in\s+)?[:(\-]*\s*([A-Z]{3})\b/i)?.[1]?.toUpperCase()??currencyFromAccountLabel(text);
   const currencyCode=sectionCurrency??(/\bNOK\b|norwegian\s+krone/i.test(text)?"NOK":/\bJPY\b|japanese\s+yen/i.test(text)?"JPY":/\bMYR\b|RM\s?\d/i.test(text)?"MYR":/\bSGD\b|S\$\s?\d/i.test(text)?"SGD":/\bGBP\b|£\s?\d/i.test(text)?"GBP":/\bEUR\b|€\s?\d/i.test(text)?"EUR":/\bAUD\b/i.test(text)?"AUD":/\bSEK\b/i.test(text)?"SEK":/\bUSD\b|US\$\s?\d|U\.?S\.?\s*dollar/i.test(text)?"USD":"USD");
   const normalizedTransactions=transactions.map(row=>({...row,currency_code:row.currency_code??currencyCode,base_currency_code:"USD"}));
-  return NextResponse.json({transactions:normalizedTransactions,holdings:extractHoldingRows(layout),period_start:periodMatch?parseDate(periodMatch[1]):brought&&brought.txn_date?nextDay(String(brought.txn_date)):dates[0],period_end:periodMatch?parseDate(periodMatch[2]):carried?.txn_date||dates.at(-1),currency_code:currencyCode,base_currency_code:"USD",pages:transactions.length,parser_version:"split-row-v5"});
+  return NextResponse.json({transactions:normalizedTransactions,holdings:extractHoldingRows(layout),holdings_statement_total_market_value:extractHoldingStatementTotal(layout),period_start:periodMatch?parseDate(periodMatch[1]):brought&&brought.txn_date?nextDay(String(brought.txn_date)):dates[0],period_end:periodMatch?parseDate(periodMatch[2]):carried?.txn_date||dates.at(-1),currency_code:currencyCode,base_currency_code:"USD",pages:transactions.length,parser_version:"split-row-v5"});
  }catch(e){return NextResponse.json({error:e instanceof Error?e.message:"Unexpected PDF extraction error."},{status:500})}
 }
