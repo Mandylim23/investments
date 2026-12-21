@@ -75,11 +75,11 @@ function extractHoldingRows(pages:LayoutLine[][]):Record<string,unknown>[]{
    if(/^equity(?:\s+\(continued\))?$/i.test(heading)){flush();assetClass="equity";continue}
    if(/^total\s+(?:fixed\s+income|equity|private\s+equity)\b/i.test(text)){flush();skipSubtotalContinuation=false;continue}
    if(/(?:\b(?:nominal|units)\b)/i.test(text)&&/\b(?:average cost|avg\.?\s*unit cost)\b/i.test(text)&&/\baccrued interest\b/i.test(text))continue;
-   const sorted=[...line.items].sort((a,b)=>a.x-b.x),ccy=sorted.find(item=>item.x>=165&&item.x<235&&/^[A-Z]{3}$/.test(item.text)),unitItem=sorted.find(item=>item.x>=230&&item.x<292&&money(item)!==null),dateItem=sorted.find(item=>item.x>=282&&item.x<345&&parseDate(item.text)!==null);
+   const sorted=[...line.items].sort((a,b)=>a.x-b.x),ccy=sorted.find(item=>item.x>=165&&item.x<235&&/^[A-Z]{3}$/.test(item.text)),unitItem=sorted.find(item=>item.x>=230&&item.x<292&&money(item)!==null);
    if(/^(?:investment grade|non-investment grade|corporate)\b/i.test(text)){skipSubtotalContinuation=true;continue}
-   if(skipSubtotalContinuation){skipSubtotalContinuation=false;if(!(ccy&&unitItem&&dateItem))continue}
+   if(skipSubtotalContinuation){skipSubtotalContinuation=false;if(!(ccy&&unitItem))continue}
    if(!assetClass)continue;
-   if(ccy&&unitItem&&dateItem){
+   if(ccy&&unitItem){
     flush();
     const nameParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!/^[A-Z0-9]{10,}$/.test(value));
     const costItem=sorted.find(item=>item.x>=385&&item.x<485&&money(item)!==null),marketItem=sorted.find(item=>item.x>=650&&item.x<720&&money(item)!==null),totalMarketItem=sorted.find(item=>item.x>=745&&item.x<800&&money(item)!==null);
