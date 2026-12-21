@@ -53,6 +53,7 @@ function categoryFor(description:string){
  return "unreviewed";
 }
 function isStatementFooter(value:string){return /\bgst\s*reg(?:istration)?\.?\s*no\b/i.test(value)||/\bregistered\s+for\b.{0,100}\b(?:goods\s*(?:and|&)\s*services\s*tax|gst)\b/i.test(value)||/\bpage\s*(?:\d+\s*)?of\s*(?:\d+)?\b/i.test(value)||/\b[A-Z]{3}\s+\d+\s+of\s+\d+\b/i.test(value)||/^\s*(?:page\s*)?\d+\s*(?:of\s*\d+)?\s*$/i.test(value)}
+function isIsinCode(value:string){return /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(value)}
 function isInformationalPage(value:string){return /\b(?:accounting policies|base rate descriptions and information service pages|important notice)\b/i.test(value)}
 function currencyFromAccountLabel(value:string):string|null{
  const text=value.toLowerCase();
@@ -81,14 +82,14 @@ function extractHoldingRows(pages:LayoutLine[][]):Record<string,unknown>[]{
    if(!assetClass)continue;
    if(ccy&&unitItem){
     flush();
-    const nameParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!/^[A-Z0-9]{10,}$/.test(value));
+    const nameParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!isIsinCode(value));
     const costItem=sorted.find(item=>item.x>=385&&item.x<485&&money(item)!==null),marketItem=sorted.find(item=>item.x>=650&&item.x<720&&money(item)!==null),totalMarketItem=sorted.find(item=>item.x>=745&&item.x<800&&money(item)!==null);
     if(!nameParts.length||!marketItem)continue;
     current={security_name:nameParts.join(" "),asset_class:assetClass,currency_code:ccy.text.toUpperCase(),units:money(unitItem),cost_value:costItem?money(costItem):null,market_value:money(marketItem),total_market_value:totalMarketItem?money(totalMarketItem):null,accrued_interest:null,unrealized_pnl:null,source_page:pageIndex+1,is_reviewed:false};
     continue;
    }
    if(!current)continue;
-   const descriptionParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!/^[A-Z0-9]{10,}$/.test(value)&&!/^(?:total|investment grade|non-investment grade|corporate)$/i.test(value));
+   const descriptionParts=sorted.filter(item=>item.x<175).map(item=>item.text.trim()).filter(value=>value&&!/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}\b/.test(value)&&!isIsinCode(value)&&!/^(?:total|investment grade|non-investment grade|corporate)$/i.test(value));
    if(descriptionParts.length){const prior=String(current.security_name??"");current.security_name=`${prior} ${descriptionParts.join(" ")}`.trim()}
    const accruedItem=sorted.find(item=>item.x>=680&&item.x<745&&money(item)!==null);if(accruedItem)current.accrued_interest=money(accruedItem);
   }
